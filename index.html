@@ -1,0 +1,246 @@
+<!doctype html>
+<html lang="zh-Hant">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no">
+<title>704 跳躍大冒險</title>
+<style>
+:root{--ink:#18304b;--blue:#2878d0}
+*{box-sizing:border-box}
+body{margin:0;padding:12px;background:linear-gradient(#d9f7ff,#f5fbff);font-family:system-ui,"Noto Sans TC",sans-serif;color:var(--ink);display:flex;justify-content:center}
+main{width:min(960px,100%);background:#fff;border:4px solid var(--ink);border-radius:20px;padding:12px;box-shadow:0 7px 0 var(--ink)}
+header{display:flex;justify-content:space-between;gap:8px;align-items:center;flex-wrap:wrap;margin-bottom:8px}
+h1{font-size:clamp(20px,4vw,28px);margin:0}.stats{display:flex;gap:12px;flex-wrap:wrap;font-weight:800}
+canvas{width:100%;height:auto;display:block;border:3px solid var(--ink);border-radius:12px;background:#8fe3ff;touch-action:none}
+.help{display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap;padding:9px 2px;font-size:14px}
+button{border:0;border-radius:12px;background:var(--blue);color:white;font-weight:800;font-size:16px;padding:11px 16px;box-shadow:0 4px 0 #174a86;cursor:pointer}
+button:active{transform:translateY(3px);box-shadow:0 1px 0 #174a86}
+.mobile{display:none;justify-content:space-between;align-items:center;gap:14px;margin-top:10px}
+.stick{width:125px;height:125px;border-radius:50%;background:#294766;border:4px solid #142c45;position:relative;touch-action:none}
+.knob{position:absolute;width:58px;height:58px;left:29px;top:29px;border-radius:50%;background:#d9e7f5;border:4px solid #536d89;pointer-events:none}
+.actions{display:flex;flex-direction:column;gap:8px;align-items:center}.actions div{display:flex;gap:8px}
+.mobile button{border-radius:50%;width:72px;height:72px;padding:4px;font-size:15px}
+.overlay{position:fixed;inset:0;background:#10243bdc;display:flex;align-items:center;justify-content:center;padding:16px;z-index:10}
+.panel{width:min(520px,100%);background:white;border:4px solid var(--ink);border-radius:20px;padding:22px;text-align:center;box-shadow:0 8px 0 #0b1b2c}
+.panel h2{margin:0 0 10px;font-size:28px}.panel p{line-height:1.6}.choices{display:flex;gap:12px;justify-content:center;flex-wrap:wrap}.choices button{min-width:145px}
+#shop{display:none;position:fixed;inset:0;background:#10243bdc;z-index:8;align-items:center;justify-content:center;padding:16px}
+.shop-panel{background:white;border:4px solid var(--ink);border-radius:18px;padding:20px;width:min(460px,100%);text-align:center}
+.shop-items{display:flex;gap:10px;justify-content:center;flex-wrap:wrap}.shop-items button{min-width:145px}
+@media(max-width:650px){.mobile{display:flex}.desktop{display:none}.help{font-size:12px}}
+</style>
+</head>
+<body>
+<main>
+<header><h1>⭐ 704 跳躍大冒險</h1><div class="stats"><span>關卡：<b id="level">教學</b></span><span>🪙 <b id="coins">0</b></span><span>❤️ <b id="lives">3</b></span><span>🗡️ <b id="weapon">無</b></span></div></header>
+<canvas id="game" width="900" height="500"></canvas>
+<div class="help"><span class="desktop">← → 移動　空白鍵／↑ 跳躍　滑鼠左鍵攻擊</span><span id="message">先選擇遊玩方式開始冒險！</span><button id="restart">重新開始</button></div>
+<div class="mobile"><div class="actions"><button id="jump">跳躍</button><div><button id="attack">🗡️<br>攻擊</button><button id="fire">🏹<br>射箭</button></div></div><div class="stick" id="stick"><div class="knob" id="knob"></div></div></div>
+</main>
+<div class="overlay" id="modeScreen"><div class="panel"><h2>⭐ 704 跳躍大冒險</h2><p>請先選擇遊玩方式</p><div class="choices"><button id="desktopMode">🖥️ 電腦版</button><button id="mobileMode">📱 手機版</button></div></div></div>
+<div class="overlay" id="tutorialScreen" style="display:none"><div class="panel"><h2>📘 教學關卡</h2><p id="tutorialText">歡迎來到 704 跳躍大冒險！<br>學會移動、跳躍、收集金幣和使用武器，再挑戰 10 個正式關卡。</p><button id="startTutorial">開始教學</button></div></div>
+<div id="shop"><div class="shop-panel"><h2>🏪 武器商店</h2><p>目前金幣：<b id="shopCoins">0</b></p><div class="shop-items"><button id="buySword">🗡️ 購買刀<br>40 金幣</button><button id="buyBow">🏹 購買弓<br>60 金幣</button></div><p id="shopMessage">買好裝備後開始本關。</p><button id="closeShop">開始闖關</button></div></div>
+<script>
+(()=>{
+const canvas=document.getElementById('game'),ctx=canvas.getContext('2d');
+const $=id=>document.getElementById(id),W=900,H=500,worldW=4000;
+let mode='desktop',level=0,coins=0,lives=3,keys={},camera=0,frame=0,over=false,won=false,started=false,shopOpen=false,bossRoom=false;
+let hasSword=false,hasBow=false,weapon='sword',arrows=0,slashCooldown=0,arrowCooldown=0,bossHits=0,bossAttack=0,bossDamage=0,slashAnim=0,slashFacing=1,playerFacing=1;
+const player={x:55,y:350,w:30,h:40,vx:0,vy:0,on:false,inv:0};
+let platforms=[],gold=[],enemies=[],projectiles=[],chests=[],boss=null;
+const levelName=()=>level===0?'教學':`第 ${level} 關`;
+function makeLevel(n){
+ const maps=[
+  // Tutorial: broad, simple platforms.
+  [[0,450,520,50],[570,420,180,30],[810,380,190,30],[1070,430,220,30],[1360,390,190,30],[1650,350,190,30],[1940,410,220,30],[2240,440,460,60],[350,350,100,18],[900,290,100,18]],
+  // Level 1: gentle staircase.
+  [[0,450,420,50],[470,410,150,30],[680,370,150,30],[900,330,150,30],[1120,390,180,30],[1370,350,150,30],[1580,300,170,30],[1830,360,170,30],[2070,400,150,30],[2300,440,400,60],[760,285,90,18],[1480,245,90,18]],
+  // Level 2: low valleys and high stepping stones.
+  [[0,450,340,50],[390,430,180,30],[650,390,130,30],[850,340,170,30],[1090,410,180,30],[1350,370,140,30],[1560,320,150,30],[1780,390,180,30],[2040,350,140,30],[2250,440,450,60],[520,330,90,18],[1210,290,90,18],[1900,285,90,18]],
+  // Level 3: long jumps and suspended ledges.
+  [[0,450,300,50],[360,400,130,30],[570,330,120,30],[780,390,130,30],[1000,310,130,30],[1220,380,140,30],[1450,300,130,30],[1670,370,140,30],[1900,300,140,30],[2130,390,140,30],[2350,440,350,60],[900,245,90,18],[1580,235,90,18]],
+  // Level 4: zig-zag platforms.
+  [[0,450,470,50],[520,390,140,30],[730,440,130,30],[920,350,150,30],[1140,410,130,30],[1340,320,150,30],[1560,390,130,30],[1760,300,150,30],[1980,380,140,30],[2190,330,140,30],[2390,440,310,60],[600,300,90,18],[1450,250,90,18]],
+  // Level 5: tall central climbs.
+  [[0,450,380,50],[430,410,150,30],[640,350,150,30],[850,290,150,30],[1060,350,150,30],[1270,410,150,30],[1480,350,150,30],[1690,290,150,30],[1900,350,150,30],[2110,410,150,30],[2340,440,360,60],[980,230,90,18],[1810,230,90,18]],
+  // Level 6: alternating low and high routes.
+  [[0,450,320,50],[370,420,190,30],[620,330,140,30],[820,400,190,30],[1070,310,140,30],[1270,390,190,30],[1520,300,140,30],[1720,380,190,30],[1970,290,140,30],[2170,390,150,30],[2390,440,310,60],[510,350,90,18],[1400,240,90,18],[2050,230,90,18]],
+  // Level 7: narrow stepping stones.
+  [[0,450,360,50],[410,410,105,24],[580,350,105,24],[750,400,105,24],[920,320,105,24],[1090,380,105,24],[1260,300,105,24],[1430,370,105,24],[1600,290,105,24],[1770,360,105,24],[1940,280,105,24],[2110,370,105,24],[2290,440,410,60],[1000,250,80,18],[1690,220,80,18]],
+  // Level 8: broad platforms with gaps.
+  [[0,450,500,50],[560,420,210,30],[830,350,210,30],[1100,430,210,30],[1370,340,210,30],[1640,420,210,30],[1910,330,210,30],[2180,410,170,30],[2400,440,300,60],[700,285,100,18],[1500,270,100,18],[2030,260,100,18]],
+  // Level 9: final approach, more vertical changes.
+  [[0,450,340,50],[390,400,130,30],[580,330,130,30],[770,390,130,30],[960,300,130,30],[1150,370,130,30],[1340,280,130,30],[1530,360,130,30],[1720,270,130,30],[1910,350,130,30],[2100,290,130,30],[2290,440,410,60],[650,250,85,18],[1410,210,85,18],[1980,220,85,18]],
+  // Level 10: approach to the separate boss-room entrance.
+  [[0,450,430,50],[480,400,140,30],[680,340,140,30],[880,410,140,30],[1080,330,140,30],[1280,390,140,30],[1480,310,140,30],[1680,380,140,30],[1880,300,140,30],[2080,380,140,30],[2300,440,400,60],[790,260,90,18],[1580,240,90,18]]
+ ];
+ const tutorial=[[0,450,520,50],[570,420,180,30],[810,380,190,30],[1070,430,220,30],[1360,390,190,30],[1650,350,190,30],[1940,410,220,30],[2240,440,460,60],[350,350,100,18],[900,290,100,18]];
+ platforms=(n===0?tutorial:maps[Math.max(0,Math.min(9,n-1))]).map(p=>p.slice());
+ if(n===10)platforms.push([3000,450,1000,50]);
+
+ gold=Array.from({length:12+Math.min(n,10)},(_,i)=>({
+   x:130+i*(2420/(11+Math.min(n,10))),
+   y:350-(i%4)*24,
+   taken:false
+ }));
+ const chestXs=n===0?[390]:[330,820,1320,1840,2410];
+ chests=chestXs.map(x=>{
+   const support=platforms.filter(p=>x>=p[0]&&x+30<=p[0]+p[2]).sort((a,b)=>a[1]-b[1])[0];
+   return {x,y:support?support[1]-30:400,w:30,h:30,opened:false};
+ });
+ enemies=[];
+ const count=n===0?1:2+n;
+ for(let i=0;i<count;i++){
+   const x=300+i*(2200/count);
+   const type=['walker','archer','thrower','assassin'][Math.min(3,Math.floor((n+i%4)/3))];
+   const floor=platforms.filter(p=>x>=p[0]&&x<=p[0]+p[2]).sort((a,b)=>a[1]-b[1])[0];
+   const y=floor?floor[1]-30:420;
+   enemies.push({x,y,type,w:28,h:30,dir:i%2?1:-1,alive:true,min:Math.max(40,x-55),max:Math.min(2640,x+55),shoot:80+i*12});
+ }
+ projectiles=[];
+ boss=n===10?{x:3650,y:385,w:60,h:65,hp:10,swordHits:0,bowHits:0,attackTimer:180,engaged:false,alive:true}:null;
+ if(n===0){gold=gold.slice(0,7)}
+}
+function updateUI(){$('level').textContent=levelName();$('coins').textContent=coins;$('lives').textContent=lives;$('weapon').textContent=hasSword||hasBow?(weapon==='sword'?'刀':'弓'):'無';}
+function resetPlayer(){player.x=55;player.y=350;player.vx=player.vy=0;player.inv=0;camera=0;bossRoom=false}
+function openShop(){shopOpen=true;$('shop').style.display='flex';$('shopCoins').textContent=coins;$('shopMessage').textContent='買好裝備後開始本關。'}
+function startLevel(n){level=n;makeLevel(n);resetPlayer();over=false;won=false;bossHits=0;bossDamage=0;bossAttack=0;started=true;updateUI();if(n>0)openShop();else $('message').textContent='教學：移動、跳躍、收集金幣，抵達終點！'}
+function startGame(selected){mode=selected;$('modeScreen').style.display='none';$('tutorialScreen').style.display='flex';$('tutorialText').innerHTML=selected==='desktop'?'電腦版操作：← → 或 A、D 移動；空白鍵／↑ 跳躍；滑鼠左鍵攻擊。':'手機版操作：右側搖桿移動；跳躍按鈕跳躍；攻擊按鈕揮刀，射箭按鈕射箭。';}
+function draw(){
+ ctx.clearRect(0,0,W,H);let g=ctx.createLinearGradient(0,0,0,H);g.addColorStop(0,'#7edcff');g.addColorStop(1,'#d8f8ff');ctx.fillStyle=g;ctx.fillRect(0,0,W,H);
+ // A separate enclosed stone arena, entered only in the final level.
+ if(level===10 && bossRoom){
+   ctx.fillStyle='#29263b';ctx.fillRect(3000-camera,0,1000,H);
+   ctx.fillStyle='#454052';ctx.fillRect(3000-camera,0,1000,42);ctx.fillRect(3000-camera,0,28,H);ctx.fillRect(3972-camera,0,28,H);
+   for(let x=3028;x<3970;x+=90){ctx.fillStyle='#5b5668';ctx.fillRect(x-camera,55,72,28);ctx.fillRect(x-camera,105,72,28);ctx.fillRect(x-camera,155,72,28)}
+   ctx.fillStyle='#171522';ctx.fillRect(3000-camera,430,1000,70);
+   ctx.fillStyle='#777184';ctx.fillRect(3000-camera,450,1000,12);
+   ctx.fillStyle='#c6a45d';ctx.fillRect(3010-camera,320,22,110);ctx.fillRect(3968-camera,320,22,110);
+   ctx.fillStyle='#f0c76b';ctx.font='bold 18px sans-serif';ctx.fillText('BOSS ROOM',3330-camera,75);
+ }
+ for(let i=0;i<10;i++){let x=i*330-(camera*.28%330);ctx.fillStyle='#fff';ctx.beginPath();ctx.arc(x+45,90,24,0,7);ctx.arc(x+75,80,31,0,7);ctx.arc(x+108,92,22,0,7);ctx.fill()}
+ platforms.forEach(([x,y,w,h])=>{if(level===10&&bossRoom&&x<3000)return;ctx.fillStyle='#8b552c';ctx.fillRect(x-camera,y,w,h);ctx.fillStyle='#36b94f';ctx.fillRect(x-camera,y,w,9)});
+ gold.forEach(g=>{if(!g.taken){ctx.fillStyle='#ffc928';ctx.beginPath();ctx.arc(g.x-camera,g.y,9,0,7);ctx.fill()}});
+ chests.forEach(c=>{
+   if(c.opened)return;
+   const x=c.x-camera;
+   ctx.fillStyle='#8a4b22';ctx.fillRect(x,c.y+8,c.w,c.h-8);
+   ctx.fillStyle='#d99a32';ctx.fillRect(x,c.y+5,c.w,9);
+   ctx.fillStyle='#f4c84d';ctx.fillRect(x+12,c.y+12,6,10);
+   ctx.strokeStyle='#603516';ctx.lineWidth=2;ctx.strokeRect(x+1,c.y+8,c.w-2,c.h-9);
+ });
+ enemies.forEach(e=>{if(!e.alive)return;ctx.fillStyle=e.type==='archer'?'#287b55':e.type==='thrower'?'#b65b25':e.type==='assassin'?'#34384f':'#8b43c7';ctx.fillRect(e.x-camera,e.y,e.w,e.h);ctx.fillStyle='white';ctx.fillRect(e.x-camera+6,e.y+7,5,6);ctx.fillRect(e.x-camera+18,e.y+7,5,6)});
+ projectiles.forEach(p=>{
+   if(p.kind==='playerArrow'){
+     const dir=p.vx>=0?1:-1, sx=p.x-camera, sy=p.y;
+     ctx.strokeStyle='#6b3e1e';ctx.lineWidth=3;ctx.beginPath();ctx.moveTo(sx,sy);ctx.lineTo(sx+dir*22,sy);ctx.stroke();
+     ctx.fillStyle='#d7dce3';ctx.beginPath();ctx.moveTo(sx+dir*27,sy);ctx.lineTo(sx+dir*17,sy-5);ctx.lineTo(sx+dir*17,sy+5);ctx.closePath();ctx.fill();
+     ctx.fillStyle='#8b5a2b';ctx.fillRect(sx+dir*2,sy-1,7,2);
+   }else{
+     ctx.fillStyle='#f28b35';ctx.fillRect(p.x-camera,p.y,14,5);
+   }
+ });
+ if(boss&&boss.alive){ctx.fillStyle='#7a254b';ctx.fillRect(boss.x-camera,boss.y,boss.w,boss.h);ctx.fillStyle='white';ctx.fillRect(boss.x-camera+12,boss.y+14,9,9);ctx.fillRect(boss.x-camera+39,boss.y+14,9,9);ctx.fillStyle='#222';ctx.fillRect(boss.x-camera,boss.y-15,60,8);ctx.fillStyle='#e43b4b';ctx.fillRect(boss.x-camera,boss.y-15,60*Math.max(0,1-(weapon==='sword'?boss.swordHits/10:boss.bowHits/15)),8);ctx.fillStyle='#222';ctx.font='bold 15px sans-serif';ctx.fillText('BOSS',boss.x-camera,boss.y-22)}
+ if(level===10&&!bossRoom){
+   ctx.fillStyle='#44304f';ctx.fillRect(2580-camera,320,70,130);ctx.fillStyle='#d6a84e';ctx.fillRect(2588-camera,330,54,120);ctx.fillStyle='#fff0b0';ctx.beginPath();ctx.arc(2630-camera,390,4,0,Math.PI*2);ctx.fill();
+   ctx.fillStyle='#fff';ctx.font='bold 15px sans-serif';ctx.fillText('Boss 房間 →',2520-camera,300);
+ }else if(level!==10){ctx.fillStyle='#46566b';ctx.fillRect(2580-camera,275,8,175);ctx.fillStyle='#ffdf45';ctx.fillRect(2588-camera,278,65,42)}
+ if(level===10&&bossRoom&&!boss?.alive){ctx.fillStyle='#44304f';ctx.fillRect(3890-camera,320,55,130);ctx.fillStyle='#d6a84e';ctx.fillRect(3898-camera,330,39,120);ctx.fillStyle='#fff';ctx.font='bold 13px sans-serif';ctx.fillText('出口',3900-camera,305)}
+ ctx.fillStyle='#174b9b';ctx.fillRect(player.x-camera+4,player.y+12,22,25);ctx.fillStyle='#ffca8a';ctx.fillRect(player.x-camera+5,player.y+2,21,17);ctx.fillStyle='#e94d48';ctx.fillRect(player.x-camera+2,player.y,27,8);
+ if(slashAnim>0){
+   const t=1-slashAnim/12, px=player.x-camera+player.w/2, py=player.y+22;
+   ctx.save();ctx.translate(px,py);ctx.scale(slashFacing,1);
+   ctx.strokeStyle='#fff2a6';ctx.lineWidth=5;ctx.lineCap='round';
+   ctx.beginPath();ctx.arc(18,0,31,-1.05+t*.25,1.05-t*.25);ctx.stroke();
+   ctx.strokeStyle='#e9eef7';ctx.lineWidth=4;
+   ctx.beginPath();ctx.moveTo(8,-7);ctx.lineTo(42,-17+t*8);ctx.stroke();
+   ctx.restore();
+ }
+ if(over||won){ctx.fillStyle='#10243bdc';ctx.fillRect(0,0,W,H);ctx.textAlign='center';ctx.fillStyle='white';ctx.font='bold 42px sans-serif';ctx.fillText(won?'🎉 闖關成功！':'遊戲結束',W/2,H/2);ctx.font='bold 20px sans-serif';ctx.fillText(won?(level===10?'恭喜通關全部 10 關！':'按「下一關」繼續'):'按「重新開始」再挑戰',W/2,H/2+40)}
+}
+function hit(a,b){return a.x<b.x+b.w&&a.x+a.w>b.x&&a.y<b.y+b.h&&a.y+a.h>b.y}
+function swing(){
+ if(!hasSword){$('message').textContent='請到商店購買刀（40 金幣）！';return}
+ if(slashCooldown)return;
+ slashCooldown=25;slashAnim=12;slashFacing=playerFacing;
+ const area={x:playerFacing>0?player.x+player.w-2:player.x-43,y:player.y+3,w:45,h:player.h-4};
+ enemies.forEach(e=>{if(e.alive&&hit(area,e)){e.alive=false;coins+=2;updateUI()}});
+ if(boss&&boss.alive&&bossRoom&&hit(area,boss)){
+   boss.swordHits++;
+   if(boss.swordHits>=10){boss.alive=false;coins+=20;$('message').textContent='Boss 被打敗了！'}
+   else $('message').textContent=`Boss 受到刀擊：${boss.swordHits}/10`;
+   updateUI();
+ }
+}
+function shoot(){
+ if(!hasBow){$('message').textContent='請到商店購買弓（60 金幣）！';return}
+ if(arrowCooldown)return;
+ arrowCooldown=22;
+ const dir=playerFacing;
+ projectiles.push({x:dir>0?player.x+player.w+4:player.x-8,y:player.y+20,vx:dir*8,life:130,kind:'playerArrow'});
+}
+function tick(){
+ frame++;
+ if(started&&!over&&!won&&!shopOpen){
+ let dir=(keys.ArrowRight||keys.KeyD?1:0)-(keys.ArrowLeft||keys.KeyA?1:0);player.vx=dir*4.1;if(dir!==0)playerFacing=dir;
+ player.x=Math.max(bossRoom?3028:0,Math.min(bossRoom?3940:worldW-player.w,player.x+player.vx));
+ if(level===10&&!bossRoom&&player.x>2540){
+   bossRoom=true;player.x=3050;player.y=410;player.vx=0;player.vy=0;
+   enemies=[];projectiles=[];$('message').textContent='進入 Boss 房間！打敗 Boss 後從右側出口離開！';
+ }
+ if((keys.Space||keys.ArrowUp||keys.KeyW)&&player.on){player.vy=-12.5;player.on=false}
+ let old=player.y;player.vy=Math.min(14,player.vy+.58);player.y+=player.vy;player.on=false;
+ platforms.forEach(([x,y,w])=>{if(player.x+player.w>x&&player.x<x+w&&old+player.h<=y&&player.y+player.h>=y&&player.vy>=0){player.y=y-player.h;player.vy=0;player.on=true}});
+ if(player.y>H+60){lives--;player.x=55;player.y=300;if(lives<=0)over=true;updateUI()}
+ gold.forEach(g=>{if(!g.taken&&Math.abs(player.x+15-g.x)<22&&Math.abs(player.y+20-g.y)<25){g.taken=true;coins++;updateUI()}});
+ chests.forEach(c=>{
+   if(!c.opened&&hit(player,c)){
+     c.opened=true;coins+=10;updateUI();
+     $('message').textContent='🎁 寶箱打開了！獲得 10 枚金幣！';
+   }
+ });
+ enemies.forEach(e=>{if(!e.alive)return;e.x+=e.dir*(1+level*.08);if(e.x<e.min||e.x>e.max)e.dir*=-1;if(hit(player,e)&&player.inv<=0){lives--;player.inv=70;player.vy=-7;if(lives<=0)over=true;updateUI()}});
+ projectiles=projectiles.filter(p=>{p.x+=p.vx;p.life--;if(p.kind==='playerArrow'){for(let e of enemies){if(e.alive&&hit({x:p.x,y:p.y,w:14,h:6},e)){e.alive=false;coins+=2;updateUI();return false}}if(boss&&boss.alive&&bossRoom&&hit({x:p.x,y:p.y,w:14,h:6},boss)){boss.bowHits++;if(boss.bowHits>=15){boss.alive=false;coins+=20;$('message').textContent='Boss 被打敗了！'}else $('message').textContent=`Boss 受到弓箭攻擊：${boss.bowHits}/15`;return false}}else if(hit(player,{x:p.x,y:p.y,w:14,h:6})&&player.inv<=0){lives--;player.inv=70;if(lives<=0)over=true;updateUI();return false}return p.life>0});
+ if(boss&&boss.alive&&bossRoom){
+   // Boss only becomes active when the player approaches it.
+   if(!boss.engaged && player.x+player.w>=boss.x-220){
+     boss.engaged=true;
+     boss.attackTimer=180;
+     $('message').textContent='⚠️ Boss 出現！小心牠每 3 秒攻擊一次！';
+   }
+   if(boss.engaged){
+     boss.attackTimer--;
+     if(boss.attackTimer<=0){
+       boss.attackTimer=180;
+       bossDamage++;
+       $('message').textContent=`Boss 攻擊！已承受 ${bossDamage}/5 次`;
+       if(bossDamage>=5){over=true}
+     }
+     if(player.x>boss.x-65&&player.x<boss.x+boss.w&&player.inv<=0){
+       lives--;player.inv=60;
+       if(lives<=0)over=true;
+       updateUI();
+     }
+   }
+ }
+ if(slashCooldown>0)slashCooldown--;if(arrowCooldown>0)arrowCooldown--;if(slashAnim>0)slashAnim--;if(player.inv>0)player.inv--;
+ if(level!==10&&player.x>2560){won=true;$('message').textContent='成功通過本關！'}
+ if(level===10&&bossRoom&&boss&&!boss.alive&&player.x>3820){won=true;$('message').textContent='恭喜完成全部 10 關！'}
+ }
+ camera=Math.max(0,Math.min(worldW-W,player.x-W*.35));draw();requestAnimationFrame(tick)
+}
+canvas.addEventListener('contextmenu',e=>e.preventDefault());canvas.addEventListener('pointerdown',e=>{if(e.pointerType==='mouse'&&e.button===0){if(weapon==='sword')swing();else shoot()}});
+window.addEventListener('keydown',e=>{keys[e.code]=true;if(['ArrowLeft','ArrowRight','ArrowUp','Space'].includes(e.code))e.preventDefault();if(e.code==='KeyB')weapon='bow';if(e.code==='KeyN')weapon='sword';updateUI()});window.addEventListener('keyup',e=>keys[e.code]=false);
+function bindHold(id,fn){$(id).addEventListener('pointerdown',e=>{e.preventDefault();fn()})}
+bindHold('jump',()=>{if(player.on){player.vy=-12.5;player.on=false}});bindHold('attack',swing);bindHold('fire',shoot);
+let stickId=null;const stick=$('stick'),knob=$('knob');function moveStick(e){let r=stick.getBoundingClientRect(),dx=e.clientX-r.left-r.width/2,dy=e.clientY-r.top-r.height/2,l=Math.hypot(dx,dy),m=32;if(l>m){dx=dx/l*m;dy=dy/l*m}knob.style.transform=`translate(${dx}px,${dy}px)`;keys.ArrowLeft=dx< -8;keys.ArrowRight=dx>8}stick.addEventListener('pointerdown',e=>{stickId=e.pointerId;stick.setPointerCapture(e.pointerId);moveStick(e)});stick.addEventListener('pointermove',e=>{if(e.pointerId===stickId)moveStick(e)});['pointerup','pointercancel','lostpointercapture'].forEach(ev=>stick.addEventListener(ev,()=>{stickId=null;keys.ArrowLeft=keys.ArrowRight=false;knob.style.transform='translate(0,0)'}));
+$('desktopMode').onclick=()=>startGame('desktop');$('mobileMode').onclick=()=>startGame('mobile');
+$('startTutorial').onclick=()=>{$('tutorialScreen').style.display='none';startLevel(0)};
+$('buySword').onclick=()=>{if(coins>=40){coins-=40;hasSword=true;weapon='sword';$('shopCoins').textContent=coins;$('shopMessage').textContent='已購買刀！';updateUI()}else $('shopMessage').textContent='金幣不足，還需要 '+(40-coins)+' 枚。'};
+$('buyBow').onclick=()=>{if(coins>=60){coins-=60;hasBow=true;weapon='bow';$('shopCoins').textContent=coins;$('shopMessage').textContent='已購買弓！';updateUI()}else $('shopMessage').textContent='金幣不足，還需要 '+(60-coins)+' 枚。'};
+$('closeShop').onclick=()=>{shopOpen=false;$('shop').style.display='none'};
+$('restart').onclick=()=>{if(won&&level<10){startLevel(level+1)}else if(level===0){startLevel(0)}else{lives=3;startLevel(level)}};
+updateUI();makeLevel(0);draw();tick();
+})();
+</script>
+</body>
+</html>
