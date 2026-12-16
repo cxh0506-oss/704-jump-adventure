@@ -45,6 +45,21 @@ const canvas=document.getElementById('game'),ctx=canvas.getContext('2d');
 const $=id=>document.getElementById(id),W=900,H=500,worldW=4000;
 let mode='desktop',level=0,coins=0,lives=3,keys={},camera=0,frame=0,over=false,won=false,started=false,shopOpen=false,bossRoom=false;
 let hasSword=false,hasBow=false,weapon='sword',arrows=0,slashCooldown=0,arrowCooldown=0,bossHits=0,bossAttack=0,bossDamage=0,slashAnim=0,slashFacing=1,playerFacing=1;
+let bigTimer=0,guardTimer=0;
+const themeNames=['教學草原','楓葉森林','冰雪山脈','熔岩火山','幽暗森林','沙漠遺跡','深海珊瑚','天空島嶼','糖果樂園','幽靈城堡','魔王領地'];
+const themes=[
+ {sky:['#83dcff','#e7fbff'],ground:'#39b84c',soil:'#8b552c',accent:'#f29b35',kind:'forest'},
+ {sky:['#ffbd74','#fff0c9'],ground:'#d96b32',soil:'#75452e',accent:'#e84d36',kind:'maple'},
+ {sky:['#9bdcff','#f0fbff'],ground:'#dff7ff',soil:'#6e9eb8',accent:'#ffffff',kind:'snow'},
+ {sky:['#4b2340','#ff9b45'],ground:'#6b3730',soil:'#4b2929',accent:'#ff5a24',kind:'lava'},
+ {sky:['#253b55','#6c8b77'],ground:'#34754b',soil:'#493c36',accent:'#9ad16d',kind:'dark'},
+ {sky:['#f5c879','#fff0bd'],ground:'#d8a54d',soil:'#a96b36',accent:'#4c9d53',kind:'desert'},
+ {sky:['#167aa9','#9beaff'],ground:'#39a9a5',soil:'#286e82',accent:'#ff8eb8',kind:'ocean'},
+ {sky:['#7ebdff','#f4fbff'],ground:'#73c9a0',soil:'#638b82',accent:'#fff1a6',kind:'sky'},
+ {sky:['#ffb7df','#fff0fa'],ground:'#e88bc2',soil:'#a66b9b',accent:'#ffe16b',kind:'candy'},
+ {sky:['#31345c','#8880a7'],ground:'#77718b',soil:'#49465d',accent:'#c8f4ff',kind:'ghost'},
+ {sky:['#201b36','#873d55'],ground:'#58334d',soil:'#34263e',accent:'#ffb34d',kind:'boss'}
+];
 const player={x:55,y:350,w:30,h:40,vx:0,vy:0,on:false,inv:0};
 let platforms=[],gold=[],enemies=[],projectiles=[],chests=[],boss=null;
 const levelName=()=>level===0?'教學':`第 ${level} 關`;
@@ -91,7 +106,7 @@ function makeLevel(n){
  const count=n===0?1:2+n;
  for(let i=0;i<count;i++){
    const x=300+i*(2200/count);
-   const type=['walker','archer','thrower','assassin'][Math.min(3,Math.floor((n+i%4)/3))];
+   const type=(i%5===0?'archer':i%5===1?'thrower':i%7===0?'assassin':'walker');
    const floor=platforms.filter(p=>x>=p[0]&&x<=p[0]+p[2]).sort((a,b)=>a[1]-b[1])[0];
    const y=floor?floor[1]-30:420;
    enemies.push({x,y,type,w:28,h:30,dir:i%2?1:-1,alive:true,min:Math.max(40,x-55),max:Math.min(2640,x+55),shoot:80+i*12});
@@ -103,10 +118,60 @@ function makeLevel(n){
 function updateUI(){$('level').textContent=levelName();$('coins').textContent=coins;$('lives').textContent=lives;$('weapon').textContent=hasSword||hasBow?(weapon==='sword'?'刀':'弓'):'無';}
 function resetPlayer(){player.x=55;player.y=350;player.vx=player.vy=0;player.inv=0;camera=0;bossRoom=false}
 function openShop(){shopOpen=true;$('shop').style.display='flex';$('shopCoins').textContent=coins;$('shopMessage').textContent='買好裝備後開始本關。'}
-function startLevel(n){level=n;makeLevel(n);resetPlayer();over=false;won=false;bossHits=0;bossDamage=0;bossAttack=0;started=true;updateUI();if(n>0)openShop();else $('message').textContent='教學：移動、跳躍、收集金幣，抵達終點！'}
+function startLevel(n){level=n;makeLevel(n);resetPlayer();player.w=30;player.h=40;bigTimer=0;guardTimer=0;over=false;won=false;bossHits=0;bossDamage=0;bossAttack=0;started=true;updateUI();if(n>0)openShop();else $('message').textContent='教學：移動、跳躍、收集金幣，抵達終點！'}
 function startGame(selected){mode=selected;$('modeScreen').style.display='none';$('tutorialScreen').style.display='flex';$('tutorialText').innerHTML=selected==='desktop'?'電腦版操作：← → 或 A、D 移動；空白鍵／↑ 跳躍；滑鼠左鍵攻擊。':'手機版操作：右側搖桿移動；跳躍按鈕跳躍；攻擊按鈕揮刀，射箭按鈕射箭。';}
+
+function drawTheme(){
+  const t=themes[Math.min(level,10)], grad=ctx.createLinearGradient(0,0,0,H);
+  grad.addColorStop(0,t.sky[0]);grad.addColorStop(1,t.sky[1]);
+  ctx.fillStyle=grad;ctx.fillRect(0,0,W,H);
+  // distant silhouettes and repeated decorative props create a distinct MapleStory-like world per level
+  ctx.save();
+  ctx.globalAlpha=.28;
+  for(let i=0;i<8;i++){
+    const x=((i*155-camera*.18)%(W+220)+W+220)%(W+220)-100;
+    ctx.fillStyle=t.soil;
+    ctx.beginPath();ctx.moveTo(x-70,380);ctx.lineTo(x+15,150+(i%3)*45);ctx.lineTo(x+105,380);ctx.closePath();ctx.fill();
+  }
+  ctx.restore();
+  for(let i=0;i<9;i++){
+    const x=((i*137-camera*.35)%(W+180)+W+180)%(W+180)-80;
+    const y=300+(i%3)*38;
+    if(t.kind==='forest'||t.kind==='maple'||t.kind==='dark'){
+      ctx.fillStyle=t.soil;ctx.fillRect(x+20,y+35,13,85);
+      ctx.fillStyle=t.kind==='maple'?(i%2?'#e95d37':'#f5a13c'):t.accent;
+      ctx.beginPath();ctx.arc(x+26,y+20,38+(i%3)*7,0,Math.PI*2);ctx.fill();
+      if(t.kind==='maple'){ctx.fillStyle='#ffd17b';ctx.beginPath();ctx.ellipse(x+4,y+15,8,15,-.5,0,Math.PI*2);ctx.fill();}
+    }else if(t.kind==='snow'){
+      ctx.fillStyle='#fff';ctx.beginPath();ctx.moveTo(x,y+80);ctx.lineTo(x+48,y-15);ctx.lineTo(x+96,y+80);ctx.fill();
+      ctx.fillStyle='#bcecff';ctx.fillRect(x+40,y+42,18,38);
+    }else if(t.kind==='lava'||t.kind==='boss'){
+      ctx.fillStyle='#37263e';ctx.fillRect(x+8,y+10,75,95);
+      ctx.fillStyle=t.accent;ctx.beginPath();ctx.moveTo(x+8,y+10);ctx.lineTo(x+45,y-35);ctx.lineTo(x+83,y+10);ctx.fill();
+      ctx.fillStyle='#ffcf68';ctx.fillRect(x+28,y+45,10,15);ctx.fillRect(x+55,y+45,10,15);
+    }else if(t.kind==='desert'){
+      ctx.fillStyle='#d6a14d';ctx.fillRect(x+42,y+20,12,95);ctx.fillRect(x+20,y+38,25,12);ctx.fillRect(x+20,y+38,12,32);ctx.fillRect(x+52,y+58,25,12);ctx.fillRect(x+65,y+58,12,30);
+      ctx.fillStyle='#b97b39';ctx.fillRect(x,y+112,100,7);
+    }else if(t.kind==='ocean'){
+      ctx.fillStyle='#6ce4e0';ctx.beginPath();ctx.moveTo(x+40,y+105);ctx.quadraticCurveTo(x+5,y+45,x+32,y+15);ctx.quadraticCurveTo(x+65,y+48,x+40,y+105);ctx.fill();
+      ctx.fillStyle='#ff9ecb';ctx.beginPath();ctx.arc(x+75,y+45,17,0,Math.PI*2);ctx.fill();
+      ctx.fillStyle='#d7fbff';ctx.beginPath();ctx.arc(x+12,y+5,7,0,Math.PI*2);ctx.fill();
+    }else if(t.kind==='sky'){
+      ctx.fillStyle='#fff';ctx.beginPath();ctx.arc(x+25,y+50,24,0,7);ctx.arc(x+55,y+38,31,0,7);ctx.arc(x+85,y+52,22,0,7);ctx.fill();
+      ctx.fillStyle='#8c9fb5';ctx.fillRect(x+42,y+67,28,24);
+    }else if(t.kind==='candy'){
+      ctx.fillStyle='#ff83b9';ctx.fillRect(x+20,y+38,20,65);ctx.fillStyle='#fff2fb';ctx.fillRect(x+24,y+45,12,12);ctx.fillRect(x+24,y+70,12,12);
+      ctx.fillStyle='#ffd45c';ctx.beginPath();ctx.arc(x+70,y+55,25,0,Math.PI*2);ctx.fill();
+    }else{
+      ctx.fillStyle='#5c5a79';ctx.fillRect(x+15,y+15,65,105);ctx.fillStyle='#bdeeff';ctx.fillRect(x+30,y+45,12,20);ctx.fillRect(x+55,y+45,12,20);
+      ctx.fillStyle='#c5efff';ctx.globalAlpha=.65;ctx.beginPath();ctx.arc(x+85,y+10,11,0,Math.PI*2);ctx.fill();ctx.globalAlpha=1;
+    }
+  }
+  ctx.fillStyle=t.accent;ctx.font='bold 19px sans-serif';ctx.fillText(themeNames[level]||'冒險世界',18,30);
+}
+
 function draw(){
- ctx.clearRect(0,0,W,H);let g=ctx.createLinearGradient(0,0,0,H);g.addColorStop(0,'#7edcff');g.addColorStop(1,'#d8f8ff');ctx.fillStyle=g;ctx.fillRect(0,0,W,H);
+ ctx.clearRect(0,0,W,H);drawTheme();
  // A separate enclosed stone arena, entered only in the final level.
  if(level===10 && bossRoom){
    ctx.fillStyle='#29263b';ctx.fillRect(3000-camera,0,1000,H);
@@ -117,8 +182,8 @@ function draw(){
    ctx.fillStyle='#c6a45d';ctx.fillRect(3010-camera,320,22,110);ctx.fillRect(3968-camera,320,22,110);
    ctx.fillStyle='#f0c76b';ctx.font='bold 18px sans-serif';ctx.fillText('BOSS ROOM',3330-camera,75);
  }
- for(let i=0;i<10;i++){let x=i*330-(camera*.28%330);ctx.fillStyle='#fff';ctx.beginPath();ctx.arc(x+45,90,24,0,7);ctx.arc(x+75,80,31,0,7);ctx.arc(x+108,92,22,0,7);ctx.fill()}
- platforms.forEach(([x,y,w,h])=>{if(level===10&&bossRoom&&x<3000)return;ctx.fillStyle='#8b552c';ctx.fillRect(x-camera,y,w,h);ctx.fillStyle='#36b94f';ctx.fillRect(x-camera,y,w,9)});
+ if(!(level===10&&bossRoom)&&level===0){for(let i=0;i<10;i++){let x=i*330-(camera*.28%330);ctx.fillStyle='#fff';ctx.beginPath();ctx.arc(x+45,90,24,0,7);ctx.arc(x+75,80,31,0,7);ctx.arc(x+108,92,22,0,7);ctx.fill()}}
+ platforms.forEach(([x,y,w,h])=>{if(level===10&&bossRoom&&x<3000)return;const t=themes[Math.min(level,10)];ctx.fillStyle=t.soil;ctx.fillRect(x-camera,y,w,h);ctx.fillStyle=t.ground;ctx.fillRect(x-camera,y,w,9);ctx.fillStyle=t.accent;for(let k=8;k<w-8;k+=28){ctx.fillRect(x-camera+k,y+11,5,3)}});
  gold.forEach(g=>{if(!g.taken){ctx.fillStyle='#ffc928';ctx.beginPath();ctx.arc(g.x-camera,g.y,9,0,7);ctx.fill()}});
  chests.forEach(c=>{
    if(c.opened)return;
@@ -128,7 +193,7 @@ function draw(){
    ctx.fillStyle='#f4c84d';ctx.fillRect(x+12,c.y+12,6,10);
    ctx.strokeStyle='#603516';ctx.lineWidth=2;ctx.strokeRect(x+1,c.y+8,c.w-2,c.h-9);
  });
- enemies.forEach(e=>{if(!e.alive)return;ctx.fillStyle=e.type==='archer'?'#287b55':e.type==='thrower'?'#b65b25':e.type==='assassin'?'#34384f':'#8b43c7';ctx.fillRect(e.x-camera,e.y,e.w,e.h);ctx.fillStyle='white';ctx.fillRect(e.x-camera+6,e.y+7,5,6);ctx.fillRect(e.x-camera+18,e.y+7,5,6)});
+ enemies.forEach(e=>{if(!e.alive)return;const ex=e.x-camera;ctx.fillStyle=e.type==='archer'?'#287b55':e.type==='thrower'?'#b65b25':e.type==='assassin'?'#34384f':'#8b43c7';ctx.fillRect(ex,e.y,e.w,e.h);ctx.fillStyle='white';ctx.fillRect(ex+6,e.y+7,5,6);ctx.fillRect(ex+18,e.y+7,5,6);if(e.type==='archer'){ctx.strokeStyle='#654321';ctx.lineWidth=2;ctx.beginPath();ctx.arc(ex+24,e.y+17,10,-1.2,1.2);ctx.stroke()}else if(e.type==='thrower'){ctx.fillStyle='#ffb34d';ctx.beginPath();ctx.arc(ex+14,e.y+2,6,0,7);ctx.fill()}else if(e.type==='assassin'){ctx.fillStyle='#d84d63';ctx.fillRect(ex+3,e.y-5,22,5)}});
  projectiles.forEach(p=>{
    if(p.kind==='playerArrow'){
      const dir=p.vx>=0?1:-1, sx=p.x-camera, sy=p.y;
@@ -145,7 +210,8 @@ function draw(){
    ctx.fillStyle='#fff';ctx.font='bold 15px sans-serif';ctx.fillText('Boss 房間 →',2520-camera,300);
  }else if(level!==10){ctx.fillStyle='#46566b';ctx.fillRect(2580-camera,275,8,175);ctx.fillStyle='#ffdf45';ctx.fillRect(2588-camera,278,65,42)}
  if(level===10&&bossRoom&&!boss?.alive){ctx.fillStyle='#44304f';ctx.fillRect(3890-camera,320,55,130);ctx.fillStyle='#d6a84e';ctx.fillRect(3898-camera,330,39,120);ctx.fillStyle='#fff';ctx.font='bold 13px sans-serif';ctx.fillText('出口',3900-camera,305)}
- ctx.fillStyle='#174b9b';ctx.fillRect(player.x-camera+4,player.y+12,22,25);ctx.fillStyle='#ffca8a';ctx.fillRect(player.x-camera+5,player.y+2,21,17);ctx.fillStyle='#e94d48';ctx.fillRect(player.x-camera+2,player.y,27,8);
+ if(guardTimer>0){ctx.strokeStyle='#ffe65c';ctx.lineWidth=4;ctx.beginPath();ctx.arc(player.x-camera+player.w/2,player.y+player.h/2,Math.max(player.w,player.h)*.78,0,Math.PI*2);ctx.stroke()}
+  ctx.fillStyle='#174b9b';ctx.fillRect(player.x-camera+4,player.y+12,player.w-8,player.h-15);ctx.fillStyle='#ffca8a';ctx.fillRect(player.x-camera+5,player.y+2,player.w-9,player.h*.42);ctx.fillStyle='#e94d48';ctx.fillRect(player.x-camera+2,player.y,player.w-4,8);
  if(slashAnim>0){
    const t=1-slashAnim/12, px=player.x-camera+player.w/2, py=player.y+22;
    ctx.save();ctx.translate(px,py);ctx.scale(slashFacing,1);
@@ -158,6 +224,20 @@ function draw(){
  if(over||won){ctx.fillStyle='#10243bdc';ctx.fillRect(0,0,W,H);ctx.textAlign='center';ctx.fillStyle='white';ctx.font='bold 42px sans-serif';ctx.fillText(won?'🎉 闖關成功！':'遊戲結束',W/2,H/2);ctx.font='bold 20px sans-serif';ctx.fillText(won?(level===10?'恭喜通關全部 10 關！':'按「下一關」繼續'):'按「重新開始」再挑戰',W/2,H/2+40)}
 }
 function hit(a,b){return a.x<b.x+b.w&&a.x+a.w>b.x&&a.y<b.y+b.h&&a.y+a.h>b.y}
+function takeMonsterDamage(){
+  if(player.inv>0 || guardTimer>0 || over) return false;
+  if(lives<=1){
+    lives=0;
+    over=true;
+    $('message').textContent='生命值歸零！遊戲結束！';
+  }else{
+    lives--;
+    player.inv=90; // 約 1.5 秒無敵（以 60 FPS 計算）
+    $('message').textContent=`受到攻擊！剩餘 ${lives} 滴血，獲得 1.5 秒無敵時間！`;
+  }
+  updateUI();
+  return true;
+}
 function swing(){
  if(!hasSword){$('message').textContent='請到商店購買刀（40 金幣）！';return}
  if(slashCooldown)return;
@@ -198,8 +278,36 @@ function tick(){
      $('message').textContent='🎁 寶箱打開了！獲得 10 枚金幣！';
    }
  });
- enemies.forEach(e=>{if(!e.alive)return;e.x+=e.dir*(1+level*.08);if(e.x<e.min||e.x>e.max)e.dir*=-1;if(hit(player,e)&&player.inv<=0){lives--;player.inv=70;player.vy=-7;if(lives<=0)over=true;updateUI()}});
- projectiles=projectiles.filter(p=>{p.x+=p.vx;p.life--;if(p.kind==='playerArrow'){for(let e of enemies){if(e.alive&&hit({x:p.x,y:p.y,w:14,h:6},e)){e.alive=false;coins+=2;updateUI();return false}}if(boss&&boss.alive&&bossRoom&&hit({x:p.x,y:p.y,w:14,h:6},boss)){boss.bowHits++;if(boss.bowHits>=15){boss.alive=false;coins+=20;$('message').textContent='Boss 被打敗了！'}else $('message').textContent=`Boss 受到弓箭攻擊：${boss.bowHits}/15`;return false}}else if(hit(player,{x:p.x,y:p.y,w:14,h:6})&&player.inv<=0){lives--;player.inv=70;if(lives<=0)over=true;updateUI();return false}return p.life>0});
+ enemies.forEach(e=>{
+    if(!e.alive)return;
+    const dx=(player.x+player.w/2)-(e.x+e.w/2),dist=Math.abs(dx);
+    if(e.type==='assassin'){
+      if(dist<330){e.dir=dx>=0?1:-1;e.x+=e.dir*(e.rare?4.8:3.8)}else{e.x+=e.dir*1.1}
+    }else{
+      e.x+=e.dir*(e.type==='walker'?1.1:0.65+level*.025);
+      if(e.x<e.min||e.x>e.max)e.dir*=-1;
+      if((e.type==='archer'||e.type==='thrower')&&dist<430){
+        e.shoot--;
+        if(e.shoot<=0){
+          e.shoot=e.type==='archer'?105:135;
+          const vx=(dx>=0?1:-1)*(e.type==='archer'?5.2:3.8);
+          projectiles.push({x:e.x+e.w/2,y:e.y+13,vx,life:150,kind:e.type==='archer'?'enemyArrow':'magic'});
+        }
+      }
+    }
+    if(hit(player,e)&&player.inv<=0&&guardTimer<=0){takeMonsterDamage()}
+  });
+ projectiles=projectiles.filter(p=>{
+    p.x+=p.vx;p.life--;
+    const box={x:p.x-5,y:p.y-5,w:18,h:12};
+    if(p.kind==='playerArrow'){
+      for(let e of enemies){if(e.alive&&hit(box,e)){e.alive=false;coins+=2;updateUI();return false}}
+      if(boss&&boss.alive&&bossRoom&&hit(box,boss)){boss.bowHits++;if(boss.bowHits>=15){boss.alive=false;coins+=20;$('message').textContent='Boss 被打敗了！'}else $('message').textContent=`Boss 受到弓箭攻擊：${boss.bowHits}/15`;return false}
+    }else if(hit(player,box)&&player.inv<=0&&guardTimer<=0){
+       takeMonsterDamage();return false;
+     }
+    return p.life>0;
+  });
  if(boss&&boss.alive&&bossRoom){
    // Boss only becomes active when the player approaches it.
    if(!boss.engaged && player.x+player.w>=boss.x-220){
@@ -215,14 +323,15 @@ function tick(){
        $('message').textContent=`Boss 攻擊！已承受 ${bossDamage}/5 次`;
        if(bossDamage>=5){over=true}
      }
-     if(player.x>boss.x-65&&player.x<boss.x+boss.w&&player.inv<=0){
-       lives--;player.inv=60;
-       if(lives<=0)over=true;
-       updateUI();
-     }
+     if(player.x>boss.x-65&&player.x<boss.x+boss.w&&player.inv<=0&&guardTimer<=0){
+        takeMonsterDamage();
+      }
    }
  }
  if(slashCooldown>0)slashCooldown--;if(arrowCooldown>0)arrowCooldown--;if(slashAnim>0)slashAnim--;if(player.inv>0)player.inv--;
+  if(bigTimer>0){bigTimer--;if(bigTimer===0){player.w=30;player.h=40;}}
+  if(guardTimer>0){guardTimer--;if(guardTimer%60===0)$('message').textContent='⭐ 守護星保護中！';}
+  
  if(level!==10&&player.x>2560){won=true;$('message').textContent='成功通過本關！'}
  if(level===10&&bossRoom&&boss&&!boss.alive&&player.x>3820){won=true;$('message').textContent='恭喜完成全部 10 關！'}
  }
